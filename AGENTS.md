@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application structure
+- Keep the festival as a single scrolling experience with reusable sections under src/components/festival; the brief explicitly requests scroll-driven storytelling.
+- Keep all concept photography in src/assets and its section data in a shared browser-safe module so real festival media can replace it without changing presentation logic.
+- Prototype invitations show availability information only; no registration or personal data collection until persistent infrastructure is requested.

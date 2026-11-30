@@ -1,14 +1,19 @@
 User-agent: Googlebot
 Allow: /
+Disallow: /growth
 
 User-agent: Bingbot
 Allow: /
+Disallow: /growth
 
 User-agent: Twitterbot
 Allow: /
+Disallow: /growth
 
 User-agent: facebookexternalhit
 Allow: /
+Disallow: /growth
 
 User-agent: *
 Allow: /
+Disallow: /growth

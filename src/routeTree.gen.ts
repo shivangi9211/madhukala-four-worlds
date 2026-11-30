@@ -10,33 +10,120 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as GrowthRouteImport } from './routes/growth'
+import { Route as GrowthIndexRouteImport } from './routes/growth/index'
+import { Route as GrowthAnalystRouteImport } from './routes/growth/analyst'
+import { Route as GrowthBudgetRouteImport } from './routes/growth/budget'
+import { Route as GrowthCampaignsRouteImport } from './routes/growth/campaigns'
+import { Route as GrowthTasksRouteImport } from './routes/growth/tasks'
+import { Route as GrowthTeamRouteImport } from './routes/growth/team'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GrowthRoute = GrowthRouteImport.update({
+  id: '/growth',
+  path: '/growth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrowthIndexRoute = GrowthIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => GrowthRoute,
+} as any)
+const GrowthAnalystRoute = GrowthAnalystRouteImport.update({
+  id: '/analyst',
+  path: '/analyst',
+  getParentRoute: () => GrowthRoute,
+} as any)
+const GrowthBudgetRoute = GrowthBudgetRouteImport.update({
+  id: '/budget',
+  path: '/budget',
+  getParentRoute: () => GrowthRoute,
+} as any)
+const GrowthCampaignsRoute = GrowthCampaignsRouteImport.update({
+  id: '/campaigns',
+  path: '/campaigns',
+  getParentRoute: () => GrowthRoute,
+} as any)
+const GrowthTasksRoute = GrowthTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
+  getParentRoute: () => GrowthRoute,
+} as any)
+const GrowthTeamRoute = GrowthTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => GrowthRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/growth': typeof GrowthRouteWithChildren
+  '/growth/analyst': typeof GrowthAnalystRoute
+  '/growth/budget': typeof GrowthBudgetRoute
+  '/growth/campaigns': typeof GrowthCampaignsRoute
+  '/growth/tasks': typeof GrowthTasksRoute
+  '/growth/team': typeof GrowthTeamRoute
+  '/growth/': typeof GrowthIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/growth/analyst': typeof GrowthAnalystRoute
+  '/growth/budget': typeof GrowthBudgetRoute
+  '/growth/campaigns': typeof GrowthCampaignsRoute
+  '/growth/tasks': typeof GrowthTasksRoute
+  '/growth/team': typeof GrowthTeamRoute
+  '/growth': typeof GrowthIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/growth': typeof GrowthRouteWithChildren
+  '/growth/analyst': typeof GrowthAnalystRoute
+  '/growth/budget': typeof GrowthBudgetRoute
+  '/growth/campaigns': typeof GrowthCampaignsRoute
+  '/growth/tasks': typeof GrowthTasksRoute
+  '/growth/team': typeof GrowthTeamRoute
+  '/growth/': typeof GrowthIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/growth'
+    | '/growth/analyst'
+    | '/growth/budget'
+    | '/growth/campaigns'
+    | '/growth/tasks'
+    | '/growth/team'
+    | '/growth/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/growth/analyst'
+    | '/growth/budget'
+    | '/growth/campaigns'
+    | '/growth/tasks'
+    | '/growth/team'
+    | '/growth'
+  id:
+    | '__root__'
+    | '/'
+    | '/growth'
+    | '/growth/analyst'
+    | '/growth/budget'
+    | '/growth/campaigns'
+    | '/growth/tasks'
+    | '/growth/team'
+    | '/growth/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  GrowthRoute: typeof GrowthRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +135,82 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/growth': {
+      id: '/growth'
+      path: '/growth'
+      fullPath: '/growth'
+      preLoaderRoute: typeof GrowthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/growth/': {
+      id: '/growth/'
+      path: '/'
+      fullPath: '/growth/'
+      preLoaderRoute: typeof GrowthIndexRouteImport
+      parentRoute: typeof GrowthRoute
+    }
+    '/growth/analyst': {
+      id: '/growth/analyst'
+      path: '/analyst'
+      fullPath: '/growth/analyst'
+      preLoaderRoute: typeof GrowthAnalystRouteImport
+      parentRoute: typeof GrowthRoute
+    }
+    '/growth/budget': {
+      id: '/growth/budget'
+      path: '/budget'
+      fullPath: '/growth/budget'
+      preLoaderRoute: typeof GrowthBudgetRouteImport
+      parentRoute: typeof GrowthRoute
+    }
+    '/growth/campaigns': {
+      id: '/growth/campaigns'
+      path: '/campaigns'
+      fullPath: '/growth/campaigns'
+      preLoaderRoute: typeof GrowthCampaignsRouteImport
+      parentRoute: typeof GrowthRoute
+    }
+    '/growth/tasks': {
+      id: '/growth/tasks'
+      path: '/tasks'
+      fullPath: '/growth/tasks'
+      preLoaderRoute: typeof GrowthTasksRouteImport
+      parentRoute: typeof GrowthRoute
+    }
+    '/growth/team': {
+      id: '/growth/team'
+      path: '/team'
+      fullPath: '/growth/team'
+      preLoaderRoute: typeof GrowthTeamRouteImport
+      parentRoute: typeof GrowthRoute
+    }
   }
 }
 
+interface GrowthRouteChildren {
+  GrowthAnalystRoute: typeof GrowthAnalystRoute
+  GrowthBudgetRoute: typeof GrowthBudgetRoute
+  GrowthCampaignsRoute: typeof GrowthCampaignsRoute
+  GrowthTasksRoute: typeof GrowthTasksRoute
+  GrowthTeamRoute: typeof GrowthTeamRoute
+  GrowthIndexRoute: typeof GrowthIndexRoute
+}
+
+const GrowthRouteChildren: GrowthRouteChildren = {
+  GrowthAnalystRoute: GrowthAnalystRoute,
+  GrowthBudgetRoute: GrowthBudgetRoute,
+  GrowthCampaignsRoute: GrowthCampaignsRoute,
+  GrowthTasksRoute: GrowthTasksRoute,
+  GrowthTeamRoute: GrowthTeamRoute,
+  GrowthIndexRoute: GrowthIndexRoute,
+}
+
+const GrowthRouteWithChildren =
+  GrowthRoute._addFileChildren(GrowthRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  GrowthRoute: GrowthRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

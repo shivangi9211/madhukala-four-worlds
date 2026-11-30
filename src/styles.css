@@ -295,3 +295,39 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 @media (max-width: 360px) { .hero-title { font-size: 98px; } .cult-stamp { display: none; } .hero-actions { gap: 10px; } .final-section h2 { font-size: 52px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } .loading-screen { display: none; } }
+
+/* Growth Command Center (/growth): a light working theme, applied to <html> only while those pages are open. */
+html.growth-app {
+  scroll-padding-top: 0;
+  --background: oklch(0.982 0.003 85);
+  --foreground: oklch(0.22 0.012 30);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.012 30);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.012 30);
+  --primary: oklch(0.5 0.19 27);
+  --primary-foreground: oklch(0.99 0.003 85);
+  --secondary: oklch(0.955 0.005 85);
+  --secondary-foreground: oklch(0.22 0.012 30);
+  --muted: oklch(0.955 0.005 85);
+  --muted-foreground: oklch(0.47 0.012 50);
+  --accent: oklch(0.95 0.012 30);
+  --accent-foreground: oklch(0.22 0.012 30);
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.9 0.006 85);
+  --input: oklch(0.86 0.006 85);
+  --ring: oklch(0.5 0.19 27);
+  --good: oklch(0.52 0.13 150);
+  --warn: oklch(0.62 0.14 70);
+  --chart-1: oklch(0.5 0.19 27);
+  --chart-2: oklch(0.52 0.11 230);
+  --chart-3: oklch(0.6 0.12 150);
+  --chart-4: oklch(0.7 0.13 75);
+  --chart-5: oklch(0.5 0.12 300);
+}
+html.growth-app ::selection { background: oklch(0.85 0.08 27); color: inherit; }
+@theme inline {
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+}

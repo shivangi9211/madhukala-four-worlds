@@ -379,17 +379,7 @@ The import runs as one database transaction, so either the whole file is importe
 
 ---
 
-## 9. Known limitations
 
-- **The data is synthetic.** The baseline is CampusFest 2025, not MADHUKALA history, so every target is an assumption until real registrations arrive.
-- **Attribution is not proof of impact.** Channel results are recorded attribution. There are no control groups, so the incremental effect of a channel is unknown.
-- **The 6,000-bed capacity is unverified.** Stretch targets depend on confirming beds, food and security.
-- **Some metrics are missing from the dataset.** It has no platform conversions or platform-reported ad spend, so they show as "not recorded" instead of zero. Website visits start at zero and grow only from real traffic to the deployed site.
-- **No multi-year trend exists.** The projection is a straight line from the last 14 days, and it does not model seasonality or a last-week surge.
-- **The AI analyst can be wrong.** It is limited to the data the tools return and is told to say when it does not know. Its answers should still be checked against the dashboard. It also depends on the Gemini API quota and availability.
-- **The CSV import covers daily campaign metrics only.** Festival totals and expenses are entered in forms.
-- **Access is invite-only and no e-mails are sent.** Password reset by e-mail is not set up, so an admin can re-invite someone instead.
-- **The Mumbai figures are approximate.** The college and ridership figures come from public sources that differ by year and method, and they are used only to justify the location, not in any calculation.
 
 ---
 

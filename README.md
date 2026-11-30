@@ -2,8 +2,8 @@
 
 IIT BHU × RISA Labs Growth APM assignment, **Challenge A: Attendee Growth**.
 
-Prepared by: **[Your name]**
-
+Prepared by: **[Shivangi Pathak]**
+Growth Command Center is currently invite-only. For access, please reach out to shivangip514@gmail.com.
 |                                              |                                                      |
 | -------------------------------------------- | ---------------------------------------------------- |
 | Public festival site                         | https://madhukala-four-worlds-qc2q.vercel.app        |

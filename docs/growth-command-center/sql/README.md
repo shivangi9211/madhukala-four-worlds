@@ -2,9 +2,8 @@
 
 These seven SQL files define the Growth Command Center schema and seed the
 original assignment dataset. They live here (not in `supabase/migrations/`)
-because this project's database is managed by Lovable Cloud: Lovable applies
-them, creates the real migration files and regenerates
-`src/integrations/supabase/types.ts`.
+and are applied to the project's own Supabase database by
+`scripts/apply-growth-sql.mjs`.
 
 | File | Purpose |
 | --- | --- |
@@ -25,15 +24,13 @@ Supabase `auth` schema: 24 checks covering totals, attribution reconciliation,
 role permissions, invite-only sign-up, CSV duplicate rejection, anonymous
 tracking and live data updates.
 
-## Prompt to paste into Lovable
+## How to apply
 
-> Apply the seven SQL files in `docs/growth-command-center/sql/` to the Lovable
-> Cloud database as seven separate migrations, in numeric order (0001 to 0007).
-> Use each file's SQL exactly as written: do not edit, merge, rename tables or
-> add anything. They were already tested together. After 0007, run this
-> one-line SQL as an eighth migration, using my e-mail address:
-> `insert into public.team_invites (email, role) values ('MY-EMAIL-HERE', 'admin');`
-> Do not change any application code or the website.
+1. Create a Supabase project and fill `.env.local` (git-ignored) with
+   `SUPABASE_DB_URL` (Session pooler connection string) and `ADMIN_EMAIL`.
+2. Run `node scripts/apply-growth-sql.mjs`.
 
-Replace `MY-EMAIL-HERE` with the lower-case e-mail address the first admin will
-sign in with.
+The script applies each pending file in its own transaction, records it in
+`public.growth_schema_migrations` (so no file ever runs twice), adds the
+`ADMIN_EMAIL` admin invite and prints the totals above. Use `--status` to see
+what is applied without changing anything. It never prints secrets.

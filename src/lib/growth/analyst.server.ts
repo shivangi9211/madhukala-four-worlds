@@ -26,8 +26,83 @@ import type { BudgetLine, Campaign, Expense, Task, TaskProposal } from "./types"
 
 export type { TaskProposal };
 
-export const ANALYST_MODEL = "gemini-3.5-flash";
-const MAX_TOOL_ROUNDS = 8;
+const DEFAULT_MODEL = "gemini-3.5-flash";
+/** Server setting GEMINI_MODEL switches the model (for example when one model's daily quota is used up). */
+const modelName = () => {
+  const m = process.env["GEMINI_MODEL"]?.trim();
+  return m && /^[a-z0-9.-]+$/.test(m) ? m : DEFAULT_MODEL;
+};
+
+// Time and step limits. The hosting platform kills a request at 300 s, so the
+// analyst must always finish (with an answer or a clear error) well before it.
+/** Whole answer, end to end. */
+const ANALYST_DEADLINE_MS = 150_000;
+/** One Gemini request, including reading the response body. */
+const GEMINI_CALL_TIMEOUT_MS = 60_000;
+/** When less than this is left, the next Gemini round must answer without tools. */
+const FINAL_ANSWER_RESERVE_MS = 45_000;
+/** Do not start a Gemini round with less time than this left. */
+const MIN_ROUND_MS = 8_000;
+/** One database tool call, and each setup query. */
+const TOOL_TIMEOUT_MS = 15_000;
+/** The audit insert is best effort and must not hold up the answer. */
+const AUDIT_TIMEOUT_MS = 5_000;
+/** Gemini rounds that may call tools; one more round then has to answer. */
+const MAX_TOOL_ROUNDS = 4;
+const MAX_CALLS_PER_ROUND = 6;
+const MAX_TOOL_CALLS = 12;
+
+const TIMEOUT_MESSAGE =
+  "The analysis took too long and was stopped. Please try again, or ask a narrower question (for example one campaign or a shorter period).";
+
+/** An error whose message is safe to show to the user, tagged with the stage that failed. */
+class AnalystError extends Error {
+  constructor(
+    message: string,
+    readonly stage: string,
+  ) {
+    super(message);
+    this.name = "AnalystError";
+  }
+}
+
+/** Rejects with an AnalystError if `work` has not settled within `ms`. */
+function withTimeout<T>(
+  work: PromiseLike<T>,
+  ms: number,
+  stage: string,
+  message: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    Promise.resolve(work),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new AnalystError(message, stage)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+type LogValue = string | number | boolean | null | undefined;
+/** Diagnostic log line: ids, stage names, counts and durations only (never keys, questions or data). */
+function log(
+  level: "info" | "warn" | "error",
+  req: string,
+  event: string,
+  fields: Record<string, LogValue> = {},
+) {
+  const parts = Object.entries(fields)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}=${v}`);
+  console[level](`[analyst] req=${req} ${event}${parts.length ? ` ${parts.join(" ")}` : ""}`);
+}
+
+const errorText = (e: unknown) =>
+  (e instanceof Error
+    ? e.message
+    : e && typeof e === "object" && "message" in e
+      ? String((e as { message: unknown }).message)
+      : String(e)
+  ).slice(0, 200);
 
 export interface AnalystInput {
   question: string;
@@ -180,34 +255,88 @@ interface ToolArgs {
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
+/**
+ * Runs one analyst answer. Always settles within ANALYST_DEADLINE_MS: with an
+ * answer, or with an Error whose message is safe to show to the user.
+ */
 export async function runAnalyst(
   client: Db,
   userId: string,
   input: AnalystInput,
 ): Promise<AnalystResult> {
+  const req = Math.random().toString(36).slice(2, 8);
+  const started = Date.now();
+  const state = { stage: "setup" };
+  log("info", req, "start", { model: modelName(), history: input.history.length });
+  try {
+    const result = await analyse(client, userId, input, req, started, state);
+    log("info", req, "done", {
+      ms: Date.now() - started,
+      tools: result.toolCalls.length,
+      proposals: result.proposals.length,
+    });
+    return result;
+  } catch (e) {
+    log("error", req, "failed", {
+      stage: state.stage,
+      ms: Date.now() - started,
+      error: JSON.stringify(errorText(e)),
+    });
+    if (e instanceof AnalystError) throw new Error(e.message);
+    throw new Error(
+      `The analyst failed while ${state.stage === "setup" ? "loading data" : state.stage}. Please try again.`,
+    );
+  }
+}
+
+async function analyse(
+  client: Db,
+  userId: string,
+  input: AnalystInput,
+  req: string,
+  started: number,
+  state: { stage: string },
+): Promise<AnalystResult> {
+  const deadline = started + ANALYST_DEADLINE_MS;
+  const model = modelName();
   const apiKey = process.env["GEMINI_API_KEY"];
   if (!apiKey)
-    throw new Error("The AI analyst is not configured: GEMINI_API_KEY is missing on the server.");
-
-  const { data: roleRows, error: roleError } = await client
-    .from("user_roles")
-    .select("role")
-    .eq("user_id", userId);
-  if (roleError) throw roleError;
-  if (!roleRows?.length)
-    throw new Error(
-      "Your account has no Growth Command Center role yet. Ask an admin to invite you.",
+    throw new AnalystError(
+      "The AI analyst is not configured: GEMINI_API_KEY is missing on the server.",
+      "setup",
     );
 
-  const extent = await fetchDataExtent(client);
-  const campaigns = ((
-    await client
-      .from("campaigns")
-      .select(
-        "id, name, code, channel, status, objective, target_audience, owner_name, start_date, end_date",
-      )
-      .order("name")
-  ).data ?? []) as Campaign[];
+  const dbSlow = "The database did not respond in time. Please try again.";
+  const setupStarted = Date.now();
+  const [roleRes, extent, campaignRes] = await Promise.all([
+    withTimeout(
+      client.from("user_roles").select("role").eq("user_id", userId),
+      TOOL_TIMEOUT_MS,
+      "setup",
+      dbSlow,
+    ),
+    withTimeout(fetchDataExtent(client), TOOL_TIMEOUT_MS, "setup", dbSlow),
+    withTimeout(
+      client
+        .from("campaigns")
+        .select(
+          "id, name, code, channel, status, objective, target_audience, owner_name, start_date, end_date",
+        )
+        .order("name"),
+      TOOL_TIMEOUT_MS,
+      "setup",
+      dbSlow,
+    ),
+  ]);
+  if (roleRes.error)
+    throw new AnalystError("Could not check your access. Please try again.", "setup");
+  if (!roleRes.data?.length)
+    throw new AnalystError(
+      "Your account has no Growth Command Center role yet. Ask an admin to invite you.",
+      "setup",
+    );
+  log("info", req, "setup_ok", { ms: Date.now() - setupStarted });
+  const campaigns = (campaignRes.data ?? []) as Campaign[];
   const byCode = new Map(campaigns.map((c) => [c.code, c]));
   const byId = new Map(campaigns.map((c) => [c.id, c]));
 
@@ -498,40 +627,102 @@ export async function runAnalyst(
     { role: "user", parts: [{ text: input.question }] },
   ];
 
+  // Results of calls already made in this answer, so a repeated call is not run again.
+  const seen = new Set<string>();
   let answer = "";
+  // Round 0..MAX_TOOL_ROUNDS-1 may call tools; the last round, or any round
+  // when time or the tool-call budget runs low, must answer in text.
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-    const response = await callGemini(apiKey, {
-      systemInstruction: { parts: [{ text: systemPrompt(input.period, extent) }] },
-      contents,
-      tools: [{ functionDeclarations: TOOLS }],
-      toolConfig: { functionCallingConfig: { mode: round === MAX_TOOL_ROUNDS ? "NONE" : "AUTO" } },
-    });
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_ROUND_MS) throw new AnalystError(TIMEOUT_MESSAGE, "deadline");
+    const final =
+      round === MAX_TOOL_ROUNDS ||
+      remaining < FINAL_ANSWER_RESERVE_MS ||
+      toolLog.length >= MAX_TOOL_CALLS;
+
+    state.stage = `calling the AI (step ${round + 1})`;
+    const response = await callGemini(
+      apiKey,
+      {
+        systemInstruction: { parts: [{ text: systemPrompt(input.period, extent) }] },
+        contents,
+        tools: [{ functionDeclarations: TOOLS }],
+        toolConfig: { functionCallingConfig: { mode: final ? "NONE" : "AUTO" } },
+      },
+      { req, model, round: round + 1, deadline, final },
+    );
     const content = response.candidates?.[0]?.content;
     if (!content?.parts?.length) {
+      log("warn", req, "gemini_empty", {
+        round: round + 1,
+        finish: response.candidates?.[0]?.finishReason ?? null,
+        blocked: response.promptFeedback?.blockReason ?? null,
+      });
       answer = response.promptFeedback?.blockReason
         ? `I can't answer that (blocked: ${response.promptFeedback.blockReason}).`
         : "I couldn't produce an answer. Please try rephrasing the question.";
       break;
     }
-    contents.push({ role: "model", parts: content.parts });
+    const text = content.parts
+      .filter((p) => !p.thought)
+      .map((p) => p.text ?? "")
+      .join("")
+      .trim();
     const calls = content.parts.filter((p) => p.functionCall);
-    if (!calls.length) {
-      answer = content.parts
-        .map((p) => p.text ?? "")
-        .join("")
-        .trim();
+    // A final round that still asks for tools is not continued: keep its text.
+    if (!calls.length || final) {
+      answer = text;
       break;
     }
+    contents.push({ role: "model", parts: content.parts });
+
+    // Gemini expects one response per call, so over-limit or repeated calls get
+    // a short refusal instead of being run.
+    state.stage = `reading data (step ${round + 1})`;
     const responses: GeminiPart[] = [];
-    for (const part of calls) {
+    for (const [i, part] of calls.entries()) {
       const call = part.functionCall!;
+      const args = call.args ?? {};
+      const key = `${call.name}:${JSON.stringify(args)}`;
+      const toolStarted = Date.now();
       let result: unknown;
-      try {
-        result = await runTool(call.name, call.args ?? {});
-      } catch (e) {
-        result = { error: e instanceof Error ? e.message : String(e) };
+      let outcome: "ok" | "error" | "repeat" | "skipped" = "ok";
+      if (i >= MAX_CALLS_PER_ROUND || toolLog.length >= MAX_TOOL_CALLS) {
+        outcome = "skipped";
+        result = {
+          error: "Tool-call limit reached for this answer. Answer with the data you already have.",
+        };
+      } else if (call.name !== "propose_task" && seen.has(key)) {
+        outcome = "repeat";
+        result = {
+          error:
+            "You already called this tool with the same arguments in this answer. Use that earlier result; do not call it again.",
+        };
+      } else {
+        seen.add(key);
+        try {
+          result = await withTimeout(
+            runTool(call.name, args),
+            Math.min(TOOL_TIMEOUT_MS, Math.max(1_000, deadline - Date.now() - MIN_ROUND_MS)),
+            "tool",
+            "This data query took too long and was stopped.",
+          );
+        } catch (e) {
+          outcome = "error";
+          result = { error: errorText(e) };
+        }
+        toolLog.push({ name: call.name, args, result });
       }
-      toolLog.push({ name: call.name, args: call.args ?? {}, result });
+      log(outcome === "ok" ? "info" : "warn", req, "tool", {
+        round: round + 1,
+        name: call.name,
+        outcome,
+        ms: Date.now() - toolStarted,
+        error:
+          outcome === "error"
+            ? JSON.stringify(errorText((result as { error: unknown }).error))
+            : undefined,
+      });
       responses.push({
         functionResponse: {
           name: call.name,
@@ -543,24 +734,40 @@ export async function runAnalyst(
     contents.push({ role: "user", parts: responses });
   }
   if (!answer)
-    answer =
-      "I ran out of analysis steps before reaching an answer. Please ask a narrower question.";
+    answer = "I couldn't produce an answer. Please try again or ask a narrower question.";
 
-  // Audit trail: the question, the period, every tool call with its data, and the answer.
-  await client.from("ai_analyses").insert({
-    question: input.question.slice(0, 2000),
-    period_start: input.period.from,
-    period_end: input.period.to,
-    data_snapshot: { tools: toolLog, proposals },
-    answer,
-    model: ANALYST_MODEL,
-  });
+  // Audit trail: the question, the period, every tool call with its data, and the
+  // answer. Best effort: a slow or failed insert is logged, not shown to the user.
+  state.stage = "saving the audit record";
+  const auditStarted = Date.now();
+  try {
+    const { error } = await withTimeout(
+      client.from("ai_analyses").insert({
+        question: input.question.slice(0, 2000),
+        period_start: input.period.from,
+        period_end: input.period.to,
+        data_snapshot: { tools: toolLog, proposals },
+        answer,
+        model,
+      }),
+      AUDIT_TIMEOUT_MS,
+      "audit",
+      "Audit insert timed out.",
+    );
+    if (error) throw error;
+    log("info", req, "audit_ok", { ms: Date.now() - auditStarted });
+  } catch (e) {
+    log("warn", req, "audit_failed", {
+      ms: Date.now() - auditStarted,
+      error: JSON.stringify(errorText(e)),
+    });
+  }
 
   return {
     answer,
     proposals,
     toolCalls: toolLog.map(({ name, args }) => ({ name, args: JSON.stringify(args) })),
-    model: ANALYST_MODEL,
+    model,
   };
 }
 
@@ -597,28 +804,90 @@ interface GeminiResponse {
   promptFeedback?: { blockReason?: string };
 }
 
-async function callGemini(apiKey: string, body: unknown): Promise<GeminiResponse> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${ANALYST_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify(body),
-      },
-    );
-    if (res.ok) return (await res.json()) as GeminiResponse;
-    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+/**
+ * One Gemini generateContent request with a hard timeout (headers and body).
+ * Retries once on 429/5xx or a network failure, only if enough time is left;
+ * never retries a timeout, because a second slow call would exceed the deadline.
+ */
+async function callGemini(
+  apiKey: string,
+  body: Record<string, unknown>,
+  ctx: { req: string; model: string; round: number; deadline: number; final: boolean },
+): Promise<GeminiResponse> {
+  const maxAttempts = 2;
+  for (let attempt = 1; ; attempt++) {
+    const remaining = ctx.deadline - Date.now();
+    if (remaining < MIN_ROUND_MS) throw new AnalystError(TIMEOUT_MESSAGE, "gemini");
+    const timeout = Math.min(GEMINI_CALL_TIMEOUT_MS, remaining - 2_000);
+    const callStarted = Date.now();
+    let status = 0;
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${ctx.model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            ...body,
+            // Low thinking keeps each round to seconds instead of tens of seconds;
+            // the tools do the heavy lifting and the arithmetic.
+            generationConfig: { thinkingConfig: { thinkingLevel: "low" } },
+          }),
+          signal: AbortSignal.timeout(timeout),
+        },
+      );
+      status = res.status;
+      if (res.ok) {
+        const json = (await res.json()) as GeminiResponse;
+        log("info", ctx.req, "gemini", {
+          round: ctx.round,
+          attempt,
+          final: ctx.final,
+          status,
+          ms: Date.now() - callStarted,
+          calls: json.candidates?.[0]?.content?.parts?.filter((p) => p.functionCall).length ?? 0,
+          finish: json.candidates?.[0]?.finishReason ?? null,
+        });
+        return json;
+      }
+      // Google's error text names the problem (quota, bad request); it never echoes the key.
+      const detail = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+      log("warn", ctx.req, "gemini_http_error", {
+        round: ctx.round,
+        attempt,
+        status,
+        ms: Date.now() - callStarted,
+        detail: JSON.stringify(detail),
+      });
+    } catch (e) {
+      const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      log("warn", ctx.req, timedOut ? "gemini_timeout" : "gemini_network_error", {
+        round: ctx.round,
+        attempt,
+        ms: Date.now() - callStarted,
+        error: timedOut ? undefined : JSON.stringify(errorText(e)),
+      });
+      if (timedOut)
+        throw new AnalystError(
+          `The AI service did not answer within ${Math.round(timeout / 1000)} seconds. Please try again, or ask a narrower question.`,
+          "gemini",
+        );
+    }
+    const retryable = status === 0 || status === 429 || status >= 500;
+    if (retryable && attempt < maxAttempts && ctx.deadline - Date.now() > FINAL_ANSWER_RESERVE_MS) {
+      await new Promise((r) => setTimeout(r, 2_000));
       continue;
     }
-    const detail = await res.text().catch(() => "");
-    console.error(`[analyst] Gemini ${res.status}: ${detail.slice(0, 300)}`);
-    if (res.status === 429)
-      throw new Error(
+    if (status === 429)
+      throw new AnalystError(
         "The AI service is rate-limited right now. Please wait a minute and try again.",
+        "gemini",
       );
-    throw new Error(`The AI service returned an error (${res.status}). Please try again.`);
+    if (status === 0)
+      throw new AnalystError("Could not reach the AI service. Please try again.", "gemini");
+    throw new AnalystError(
+      `The AI service returned an error (${status}). Please try again.`,
+      "gemini",
+    );
   }
-  throw new Error("The AI service did not respond.");
 }

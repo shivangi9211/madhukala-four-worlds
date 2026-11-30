@@ -254,6 +254,7 @@ Create `.env.local` in the project root. The file is git-ignored, and real value
 | `SUPABASE_URL`                  | Server                            | Same as `VITE_SUPABASE_URL`                                |
 | `SUPABASE_PUBLISHABLE_KEY`      | Server                            | Same as `VITE_SUPABASE_PUBLISHABLE_KEY`                    |
 | `GEMINI_API_KEY`                | **Server only**                   | Google AI Studio → Get API key                             |
+| `GEMINI_MODEL` (optional)       | Server only                       | Defaults to `gemini-3.5-flash`; switch when its quota ends |
 | `SUPABASE_DB_URL`               | Setup script only, never deployed | Supabase → Connect → Session pooler string                 |
 | `ADMIN_EMAIL`                   | Setup script only                 | E-mail address of the first admin, in lower case           |
 

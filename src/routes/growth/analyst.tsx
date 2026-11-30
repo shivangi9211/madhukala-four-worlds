@@ -60,6 +60,24 @@ function loadConversation(): Message[] {
   }
 }
 
+const CLIENT_TIMEOUT_MS = 180_000;
+const CLIENT_TIMEOUT_MESSAGE =
+  "No answer arrived in time. Please try again, or ask a narrower question.";
+
+/** Turns any failure into a sentence a user can act on (hosting error pages included). */
+function analystError(e: unknown): string {
+  const text = errorMessage(e);
+  if (
+    /error occurred with your deployment|FUNCTION_INVOCATION_TIMEOUT|504|Gateway Time-?out|<html/i.test(
+      text,
+    )
+  )
+    return "The analyst server stopped before answering. Please try again in a moment, or ask a narrower question.";
+  if (/failed to fetch|networkerror|load failed/i.test(text))
+    return "Could not reach the analyst. Check your connection and try again.";
+  return text || "Something went wrong. Please try again.";
+}
+
 function AnalystPage() {
   const ask = useServerFn(askAnalyst);
   const { period } = usePeriod();
@@ -89,8 +107,16 @@ function AnalystPage() {
     setMessages((prev) => [...prev, { role: "user", text: q }]);
     setInput("");
     setBusy(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const res = await ask({ data: { question: q, history: history.slice(-24), period } });
+      // The server stops itself after about 150 s; this is a safety net so the
+      // loading state can never hang if the response is lost on the way.
+      const res = await Promise.race([
+        ask({ data: { question: q, history: history.slice(-24), period } }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(CLIENT_TIMEOUT_MESSAGE)), CLIENT_TIMEOUT_MS);
+        }),
+      ]);
       setMessages((prev) => [
         ...prev,
         {
@@ -102,8 +128,9 @@ function AnalystPage() {
         },
       ]);
     } catch (e) {
-      setMessages((prev) => [...prev, { role: "model", text: errorMessage(e), error: true }]);
+      setMessages((prev) => [...prev, { role: "model", text: analystError(e), error: true }]);
     } finally {
+      clearTimeout(timer);
       setBusy(false);
     }
   }
